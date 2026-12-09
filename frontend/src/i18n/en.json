@@ -1,0 +1,22 @@
+{
+  "appName": "IP SHAKTI SAHAYAK",
+  "tagline": "AI-Powered Multilingual Patent Intelligence Assistant",
+  "disclaimer": "Informational only. Not a substitute for qualified legal advice from a registered Patent Agent.",
+  "placeholder": "Type your patent question here... | ನಿಮ್ಮ ಪ್ರಶ್ನೆ... | अपना प्रश्न...",
+  "send": "Send",
+  "clear": "Clear conversation",
+  "copy": "Copy answer",
+  "language": "Language",
+  "loading": "🏛️ Searching knowledge base...",
+  "sources": "Sources",
+  "relatedEntities": "Related legal entities",
+  "expertReview": "Expert review recommended for this question.",
+  "suggestedQuestions": "Suggested questions",
+  "suggestions": [
+    "Can an Ayurvedic formulation be patented in India?",
+    "What is Section 3(p) and how does it affect Ayurvedic patents?",
+    "What is the role of TKDL in preventing biopiracy?",
+    "How do I file a patent for my herbal product step by step?",
+    "What ABS compliance is needed for using Neem commercially?"
+  ]
+}
