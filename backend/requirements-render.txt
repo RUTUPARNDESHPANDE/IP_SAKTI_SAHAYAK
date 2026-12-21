@@ -1,0 +1,24 @@
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+python-multipart==0.0.12
+httpx==0.27.2
+requests==2.32.3
+pydantic==2.9.2
+
+# Lightweight RAG / LLM (fits easily under 512 MB RAM on Render Free)
+langchain-core>=0.3.15
+langchain-google-genai>=2.0.0
+google-genai>=1.0.0
+rank-bm25==0.2.2
+
+# Web / Patent Scraping & Audio Fallback
+beautifulsoup4==4.12.3
+lxml==5.3.0
+SpeechRecognition>=3.10.0
+av>=12.0.0
+numpy>=1.26.4
+
+# Utils
+python-dotenv==1.0.1
+aiofiles==24.1.0
+tenacity==9.0.0

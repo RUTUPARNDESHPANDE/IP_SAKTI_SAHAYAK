@@ -1,7 +1,9 @@
 """
 IP SHAKTI SAHAYAK — ChromaDB RAG Retriever with Hybrid Search (BM25 + Dense + Exact Statutory Routing)
 """
+import os
 import re
+import sqlite3
 import logging
 from pathlib import Path
 from typing import List, Tuple, Dict, Any, Optional
@@ -9,7 +11,10 @@ from typing import List, Tuple, Dict, Any, Optional
 try:
     from langchain_chroma import Chroma
 except ImportError:
-    from langchain_community.vectorstores import Chroma
+    try:
+        from langchain_community.vectorstores import Chroma
+    except ImportError:
+        Chroma = None
 
 try:
     from langchain_core.documents import Document
@@ -38,12 +43,24 @@ class RAGRetriever:
         self.vectorstore = None
         self.bm25 = None
         self.all_docs: List[Document] = []
+        self.lightweight_mode = os.getenv("LIGHTWEIGHT_RAG", "0").lower() in ("1", "true", "yes")
         self._load_or_create()
         self._build_bm25_index()
 
     def _load_or_create(self):
-        """Load existing ChromaDB or create a new one."""
-        from langchain_community.embeddings import HuggingFaceEmbeddings
+        """Load ChromaDB (full mode) or SQLite corpus directly (lightweight low-RAM mode)."""
+        if self.lightweight_mode:
+            logger.info("Running in LIGHTWEIGHT_RAG mode (BM25 + statutory routing, skipping PyTorch/MiniLM)")
+            self._load_from_sqlite()
+            return
+
+        try:
+            from langchain_community.embeddings import HuggingFaceEmbeddings
+        except ImportError:
+            logger.warning("HuggingFaceEmbeddings unavailable — falling back to LIGHTWEIGHT_RAG mode")
+            self.lightweight_mode = True
+            self._load_from_sqlite()
+            return
 
         logger.info(f"Loading embeddings model: {EMBED_MODEL}")
         self.embeddings = HuggingFaceEmbeddings(
@@ -53,7 +70,7 @@ class RAGRetriever:
         )
 
         db_dir = Path(self.db_path)
-        if db_dir.exists() and any(db_dir.iterdir()):
+        if Chroma is not None and db_dir.exists() and any(db_dir.iterdir()):
             logger.info(f"Loading existing ChromaDB from {self.db_path}")
             self.vectorstore = Chroma(
                 persist_directory=self.db_path,
@@ -65,6 +82,46 @@ class RAGRetriever:
         else:
             logger.info("ChromaDB not found — initializing with embedded knowledge base...")
             self._initialize_db()
+
+    def _load_from_sqlite(self):
+        """Load pre-ingested documents and metadata directly from chroma.sqlite3 without loading PyTorch."""
+        sqlite_file = Path(self.db_path) / "chroma.sqlite3"
+        texts: List[str] = []
+        metadatas: List[Dict[str, Any]] = []
+
+        if sqlite_file.exists():
+            try:
+                conn = sqlite3.connect(str(sqlite_file))
+                rows = conn.execute(
+                    "SELECT id, key, string_value, int_value, float_value, bool_value FROM embedding_metadata"
+                ).fetchall()
+                conn.close()
+
+                grouped: Dict[int, Dict[str, Any]] = {}
+                for row_id, key, s_val, i_val, f_val, b_val in rows:
+                    entry = grouped.setdefault(row_id, {"_doc": "", "_meta": {}})
+                    val = s_val if s_val is not None else (i_val if i_val is not None else (f_val if f_val is not None else b_val))
+                    if key == "chroma:document":
+                        entry["_doc"] = val or ""
+                    elif val is not None:
+                        entry["_meta"][key] = val
+
+                for entry in grouped.values():
+                    if entry["_doc"]:
+                        texts.append(entry["_doc"])
+                        metadatas.append(entry["_meta"])
+                logger.info(f"Loaded {len(texts)} stored chunks directly from chroma.sqlite3")
+            except Exception as e:
+                logger.warning(f"Could not read chroma.sqlite3 directly: {e}")
+
+        if not texts:
+            from rag.ingestion import DocumentIngestion
+            docs = DocumentIngestion().get_embedded_documents()
+            texts = [d.page_content for d in docs]
+            metadatas = [d.metadata or {} for d in docs]
+            logger.info(f"Loaded {len(texts)} embedded documents directly")
+
+        self._index_pairs(texts, metadatas)
 
     def _initialize_db(self):
         """Initialize ChromaDB with embedded knowledge base."""
@@ -85,34 +142,38 @@ class RAGRetriever:
         )
         logger.info(f"Created ChromaDB with {len(docs)} documents")
 
+    def _index_pairs(self, texts: List[str], metadatas: List[Dict[str, Any]]):
+        """Build deduplicated BM25 index over text/metadata pairs."""
+        if not BM25Okapi:
+            return
+        self.all_docs = []
+        tokenized_corpus = []
+        seen_chunks = set()
+
+        for text, meta in zip(texts, metadatas):
+            if not text or not text.strip():
+                continue
+            dedup_key = re.sub(r'\s+', ' ', text.strip())[:200]
+            if dedup_key in seen_chunks:
+                continue
+            seen_chunks.add(dedup_key)
+            doc = Document(page_content=text, metadata=meta or {})
+            self.all_docs.append(doc)
+            tokenized_corpus.append(self._tokenize(text))
+
+        if tokenized_corpus:
+            self.bm25 = BM25Okapi(tokenized_corpus)
+            logger.info(f"✅ Built BM25 index over {len(self.all_docs)} unique documents (from {len(texts)} stored)")
+
     def _build_bm25_index(self):
         """Build deduplicated BM25 index over unique chunks for accurate keyword & exact phrase retrieval."""
-        if not self.vectorstore or not BM25Okapi:
+        if self.bm25 is not None or not self.vectorstore or not BM25Okapi:
             return
         try:
             raw_data = self.vectorstore.get(include=["documents", "metadatas"])
             texts = raw_data.get("documents", [])
             metadatas = raw_data.get("metadatas", [])
-            
-            self.all_docs = []
-            tokenized_corpus = []
-            seen_chunks = set()
-            
-            for text, meta in zip(texts, metadatas):
-                if not text or not text.strip():
-                    continue
-                dedup_key = re.sub(r'\s+', ' ', text.strip())[:200]
-                if dedup_key in seen_chunks:
-                    continue
-                seen_chunks.add(dedup_key)
-                doc = Document(page_content=text, metadata=meta or {})
-                self.all_docs.append(doc)
-                tokens = self._tokenize(text)
-                tokenized_corpus.append(tokens)
-
-            if tokenized_corpus:
-                self.bm25 = BM25Okapi(tokenized_corpus)
-                logger.info(f"✅ Built BM25 index over {len(self.all_docs)} unique documents (from {len(texts)} stored)")
+            self._index_pairs(texts, metadatas)
         except Exception as e:
             logger.warning(f"Could not initialize BM25 index: {e}")
 
@@ -179,19 +240,20 @@ class RAGRetriever:
         Hybrid retrieval combining Dense Vector Search, BM25 Keyword Search,
         and Exact Statutory Routing via Reciprocal Rank Fusion (RRF).
         """
-        if not self.vectorstore:
-            logger.warning("VectorStore not initialized")
+        if not self.vectorstore and not self.all_docs:
+            logger.warning("Retriever not initialized")
             return []
 
         normalized_q = normalize_multilingual_patent_query(query)
         bm25_query = f"{query} {normalized_q}".strip()
 
-        # 1. Dense Semantic Vector Search (multilingual MiniLM handles EN/HI/KN directly)
+        # 1. Dense Semantic Vector Search (when full vectorstore is active)
         dense_docs = []
-        try:
-            dense_docs = self.vectorstore.similarity_search(query, k=k * 3)
-        except Exception as e:
-            logger.error(f"Dense vector search error: {e}")
+        if self.vectorstore:
+            try:
+                dense_docs = self.vectorstore.similarity_search(query, k=k * 3)
+            except Exception as e:
+                logger.error(f"Dense vector search error: {e}")
 
         # 2. BM25 Keyword Search (uses normalized English + original tokens)
         bm25_docs = []

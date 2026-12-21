@@ -6,37 +6,25 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Python backend + pre-cached multilingual RAG + built frontend
+# Stage 2: Lightweight Python backend + SQLite BM25 RAG + built frontend (fits Render Free 512 MB)
 FROM python:3.11-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libsndfile1 \
-    libportaudio2 \
     ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root user required by Hugging Face Spaces (UID 1000)
-RUN useradd -m -u 1000 user
 WORKDIR /app
 
-COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r ./backend/requirements.txt
+COPY backend/requirements-render.txt ./backend/requirements-render.txt
+RUN pip install --no-cache-dir -r ./backend/requirements-render.txt
 
-COPY --chown=user:user backend ./backend
-COPY --from=frontend-builder --chown=user:user /app/frontend/dist ./frontend/dist
+COPY backend ./backend
+COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
-USER user
-ENV HOME=/home/user \
-    PYTHONUNBUFFERED=1
-
-# Pre-download embedding model into user's cache so startup is fast & offline-ready
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')"
-
-ENV HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1
+ENV PYTHONUNBUFFERED=1 \
+    LIGHTWEIGHT_RAG=1
 
 WORKDIR /app/backend
-EXPOSE 7860
+EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}"]
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
