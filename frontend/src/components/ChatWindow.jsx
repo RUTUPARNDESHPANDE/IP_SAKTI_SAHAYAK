@@ -1,34 +1,96 @@
-/**
- * ChatWindow — Central ChatGPT-like conversation interface with soft botanical Ayurveda accents.
- */
-import { useState, useRef, useEffect } from 'react'
-import MessageBubble from './MessageBubble'
+import React, { useState, useRef, useEffect } from 'react'
+import {
+  Send,
+  Mic,
+  MicOff,
+  Paperclip,
+  Loader2,
+  Bot,
+  Scale,
+  BookOpen,
+  ShieldCheck,
+  Sparkles,
+} from './Icons'
 import { useChat } from '../hooks/useChat'
 import { useVoice } from '../hooks/useVoice'
+import MessageBubble from './MessageBubble'
 
-// Four exact suggestion cards specified by user:
-const SUGGESTION_CARDS = [
+const STARTER_CARDS = [
   {
-    title: 'Can I patent an Ayurvedic medicine?',
-    desc: 'Section 3(p) & 3(e) checks, novelty, and inventive step requirements',
-    query: 'Can I patent an Ayurvedic medicine or herbal formulation in India? Explain the novelty, inventive step, and Section 3(p) traditional knowledge criteria.',
+    icon: Scale,
+    title: 'Can I patent an Ayurvedic herbal formulation?',
+    subtitle: 'Check Patent Act eligibility & Section 3(p) boundaries',
+    query: 'Can I patent an Ayurvedic herbal formulation in India? Explain Section 3(p) and Section 3(e).',
   },
   {
-    title: 'How can I protect traditional knowledge?',
-    desc: 'TKDL defensive mechanisms, documentation, and biopiracy prevention',
-    query: 'How can I protect Indian traditional medicinal knowledge? Explain the role of TKDL and defensive patent publication against international biopiracy.',
+    icon: ShieldCheck,
+    title: 'How does TKDL protect traditional knowledge?',
+    subtitle: 'Traditional Knowledge Digital Library & prior-art screening',
+    query: 'How can I protect traditional knowledge and prevent biopiracy through TKDL?',
   },
   {
-    title: 'What are the patent eligibility rules in India?',
-    desc: 'Patentable subject matter, novelty criteria, and exclusions under Section 3',
-    query: 'What are the patent eligibility rules under the Patents Act 1970? What can and cannot be patented in India with regard to health and pharmaceuticals?',
+    icon: BookOpen,
+    title: 'Patent filing steps & NBA biodiversity rules',
+    subtitle: 'Forms 1, 2, 18 & Biological Diversity Act, 2002 compliance',
+    query: 'What are the patent filing steps in India and NBA approval process under the Biological Diversity Act?',
   },
   {
-    title: 'What is Section 3(p) of the Patents Act?',
-    desc: 'Traditional knowledge exclusion criteria and strategies for herbal innovations',
-    query: 'What is Section 3(p) of the Patents Act 1970? How does it apply to Ayurvedic formulations, and how can innovators overcome traditional knowledge objections?',
+    icon: Sparkles,
+    title: 'Search Ashwagandha & turmeric patents',
+    subtitle: 'Live lookup across IP India, WIPO PATENTSCOPE & Espacenet',
+    query: 'Find patents related to Ashwagandha and turmeric medicinal formulations with filing dates and status.',
   },
 ]
+
+function MortarLeafEmblem({ className = '' }) {
+  return (
+    <svg
+      width="56"
+      height="48"
+      viewBox="0 0 56 48"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Subtle botanical leaves */}
+      <path
+        d="M36 6C42 7 47 12 46 20C40 20 35 15 36 6Z"
+        fill="#6FC79E"
+        fillOpacity="0.45"
+      />
+      <path
+        d="M44 13C49 14 53 19 52 26C46 26 42 21 44 13Z"
+        fill="#2CA582"
+        fillOpacity="0.4"
+      />
+      <path
+        d="M15 9C19 7 24 9 25 16C20 17 15 14 15 9Z"
+        fill="#5BC094"
+        fillOpacity="0.45"
+      />
+      {/* Pestle */}
+      <path
+        d="M35 9L27 24"
+        stroke="#1C8C6E"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      {/* Mortar bowl */}
+      <path
+        d="M13 24H43C43 32 37 38 30 39H26C19 38 13 32 13 24Z"
+        fill="url(#mortarGrad)"
+      />
+      <rect x="20" y="39" width="16" height="4" rx="2" fill="#136F5B" />
+      <defs>
+        <linearGradient id="mortarGrad" x1="13" y1="24" x2="43" y2="39" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#35B88F" />
+          <stop offset="1" stopColor="#0E7B6C" />
+        </linearGradient>
+      </defs>
+    </svg>
+  )
+}
 
 export default function ChatWindow({
   language,
@@ -36,48 +98,91 @@ export default function ChatWindow({
   autoPlay,
   initialQuery,
   onOpenClassifier,
+  onLatestPatents,
 }) {
   const [input, setInput] = useState('')
+  const [speakingIndex, setSpeakingIndex] = useState(null)
   const { messages, loading, sendMessage } = useChat()
-  const { isRecording, transcript, startRecording, stopRecording, browserSpeak } = useVoice(language)
+  const {
+    isRecording,
+    isProcessing,
+    isSpeaking,
+    transcript,
+    error: voiceError,
+    startRecording,
+    stopRecording,
+    resetTranscript,
+    clearError,
+    browserSpeak,
+    stopSpeaking,
+  } = useVoice(language)
+
   const bottomRef = useRef(null)
   const textareaRef = useRef(null)
 
-  // Auto-scroll on new messages
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, loading])
 
-  // Fill voice transcript into input
+  // Notify parent when latest assistant message includes verified patent records
+  useEffect(() => {
+    if (!onLatestPatents || messages.length === 0) return
+    const latestAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+    if (latestAssistant && Array.isArray(latestAssistant.patentRecords)) {
+      onLatestPatents(latestAssistant.patentRecords)
+    }
+  }, [messages, onLatestPatents])
+
+  // Continuously sync live speech recognition transcript into the text box
   useEffect(() => {
     if (transcript) {
       setInput(transcript)
-      textareaRef.current?.focus()
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto'
+        textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 140)}px`
+        const len = transcript.length
+        textareaRef.current.focus()
+        textareaRef.current.setSelectionRange(len, len)
+      }
     }
   }, [transcript])
 
-  // Handle external query (from saved chats or modals)
+  // Handle initialQuery sent from sidebar / quick modals
   useEffect(() => {
-    if (initialQuery) {
-      handleSend(initialQuery)
+    const qText = typeof initialQuery === 'string' ? initialQuery : initialQuery?.text
+    if (qText) {
+      handleSend(qText)
     }
   }, [initialQuery])
 
-  // Auto-play voice on assistant response if enabled
+  // Clear speakingIndex when playback completes
+  useEffect(() => {
+    if (!isSpeaking) {
+      setSpeakingIndex(null)
+    }
+  }, [isSpeaking])
+
+  // Auto-play TTS for latest assistant response if enabled
   useEffect(() => {
     if (autoPlay && messages.length > 0) {
-      const last = messages[messages.length - 1]
+      const idx = messages.length - 1
+      const last = messages[idx]
       if (last.role === 'assistant' && last.content) {
-        browserSpeak(last.content, speechSpeed)
+        setSpeakingIndex(idx)
+        browserSpeak(last.content, language, speechSpeed)
       }
     }
-  }, [messages, autoPlay, speechSpeed, browserSpeak])
+  }, [messages, autoPlay, language, speechSpeed, browserSpeak])
 
   const handleSend = (textToSend) => {
     const q = (textToSend || input).trim()
     if (!q || loading) return
+    stopRecording({ discard: true })
+    resetTranscript()
+    clearError()
     setInput('')
     if (textareaRef.current) {
+      textareaRef.current.value = ''
       textareaRef.current.style.height = 'auto'
     }
     sendMessage(q, language, 'india')
@@ -90,236 +195,204 @@ export default function ChatWindow({
     }
   }
 
-  const autoResize = (e) => {
-    e.target.style.height = 'auto'
-    e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'
+  const handleInputChange = (e) => {
+    setInput(e.target.value)
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 140)}px`
+    }
   }
 
   return (
-    <div className="relative flex-1 flex flex-col h-full bg-[#FFFFFF] overflow-hidden">
-      {/* ── E. SUBTLE BOTANICAL ACCENTS (Maximum 10-12% opacity, never covers text) ── */}
-      <div
-        className="absolute inset-0 pointer-events-none select-none overflow-hidden z-0"
-        style={{ opacity: 0.12 }}
-      >
-        {/* Left botanical illustration */}
-        <svg
-          width="180"
-          height="320"
-          viewBox="0 0 180 320"
-          fill="none"
-          stroke="#64866B"
-          strokeWidth="1.5"
-          className="absolute left-2 top-10 flex-shrink-0"
-          style={{ width: 180, height: 320 }}
-        >
-          <path d="M20,310 Q60,180 90,20" stroke="#64866B" strokeWidth="1.8" />
-          <path d="M60,90 C35,75 25,105 55,125 C75,115 70,95 60,90 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M90,140 C115,125 125,155 95,175 C75,165 80,145 90,140 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M50,200 C25,185 15,215 45,235 C65,225 60,205 50,200 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M100,250 C125,235 135,265 105,285 C85,275 90,255 100,250 Z" fill="#E7F0E7" stroke="#64866B" />
-        </svg>
-
-        {/* Right botanical illustration */}
-        <svg
-          width="180"
-          height="320"
-          viewBox="0 0 180 320"
-          fill="none"
-          stroke="#64866B"
-          strokeWidth="1.5"
-          className="absolute right-2 top-14 flex-shrink-0"
-          style={{ width: 180, height: 320 }}
-        >
-          <path d="M160,310 Q120,180 90,20" stroke="#64866B" strokeWidth="1.8" />
-          <path d="M120,80 C145,65 155,95 125,115 C105,105 110,85 120,80 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M90,130 C65,115 55,145 85,165 C105,155 100,135 90,130 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M130,190 C155,175 165,205 135,225 C115,215 120,195 130,190 Z" fill="#E7F0E7" stroke="#64866B" />
-          <path d="M80,240 C55,225 45,255 75,275 C95,265 90,245 80,240 Z" fill="#E7F0E7" stroke="#64866B" />
-        </svg>
+    <div className="flex-1 min-h-0 flex flex-col rounded-2xl bg-white border border-[#D7E6EE] shadow-[0_3px_16px_rgba(13,75,110,0.06)] overflow-hidden">
+      {/* Top Welcome Banner Card (matching reference screenshot) */}
+      <div className="mx-4 mt-3.5 mb-2 px-4 py-3 rounded-xl bg-gradient-to-r from-[#E3F4FB] via-[#EBF7F8] to-[#DCF3EE] border border-[#C3E3ED] flex items-center justify-between gap-3 flex-shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#23A6C2] to-[#0E6D82] text-white flex items-center justify-center flex-shrink-0 shadow-[0_3px_10px_rgba(14,109,130,0.25)]">
+            <Bot className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-bold text-[#0F3C54] leading-tight truncate">
+              Welcome to IP SHAKTI SAHAYAK
+            </h2>
+            <p className="text-[12px] text-[#456B7D] leading-snug mt-0.5 line-clamp-2">
+              Ask about Indian Patent Law, Ayurvedic patentability, TKDL, biodiversity regulations, or search patents.
+            </p>
+          </div>
+        </div>
+        <MortarLeafEmblem className="hidden sm:block flex-shrink-0" />
       </div>
 
-      {/* ── SCROLLABLE CHAT CONTAINER ── */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-4 md:px-8 pt-4 pb-32">
+      {/* Scrollable Chat Thread */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-4 md:px-5 py-3">
         {messages.length === 0 ? (
-          /* ── ChatGPT-LIKE WELCOME HERO ── */
-          <div className="max-w-[740px] mx-auto flex flex-col items-center text-center mt-2 md:mt-5 animate-in fade-in duration-300">
-            {/* D. Logo should be small, approximately 36-44px */}
-            <div
-              className="w-10 h-10 rounded-2xl bg-[#E7F0E7] border border-[#C8D9C8] flex items-center justify-center mb-3 shadow-sm flex-shrink-0"
-              style={{ width: 40, height: 40, minWidth: 40, minHeight: 40 }}
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#64866B"
-                strokeWidth="1.8"
-                className="w-5 h-5 flex-shrink-0"
-              >
-                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-              </svg>
-            </div>
-
-            {/* Welcome Heading (exact text specified by user) */}
-            <h1 className="text-xl md:text-2xl font-bold text-[#202820] tracking-tight mb-1.5">
-              How can I help you with Intellectual Property today?
-            </h1>
-
-            {/* Short Description */}
-            <p className="text-xs md:text-sm text-[#737D73] max-w-lg mb-5 leading-relaxed">
-              IP-SAKTI Sahayak provides verified regulatory intelligence across Indian Patent Law, TKDL traditional knowledge databases, and the Biological Diversity Act.
+          <div className="h-full flex flex-col items-center justify-center py-6 max-w-2xl mx-auto">
+            <p className="text-[13px] font-medium text-[#5A7A8C] mb-4 text-center">
+              Select a topic below or ask a question in English, ಕನ್ನಡ, or हिन्दी
             </p>
-
-            {/* Four Attractive Suggestion Cards (exact 4 prompts specified) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left mb-2">
-              {SUGGESTION_CARDS.map((card, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleSend(card.query)}
-                  className="bg-white border border-[#E5EAE3] rounded-2xl p-3.5 text-left shadow-subtle hover:border-[#64866B] hover:shadow-md transition-all cursor-pointer group"
-                >
-                  <h3 className="text-xs md:text-sm font-semibold text-[#202820] group-hover:text-[#64866B] transition-colors mb-1">
-                    {card.title}
-                  </h3>
-                  <p className="text-[11px] text-[#737D73] leading-snug line-clamp-2">
-                    {card.desc}
-                  </p>
-                </button>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+              {STARTER_CARDS.map((card, i) => {
+                const Icon = card.icon
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSend(card.query)}
+                    className="group text-left p-3.5 rounded-xl border border-[#DCE8EE] bg-[#F9FCFE] hover:bg-[#EAF6FB] hover:border-[#74BDD1] transition-all shadow-[0_1px_4px_rgba(13,75,110,0.03)] cursor-pointer flex items-start gap-3"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-[#DFF1E8] text-[#146D53] flex items-center justify-center flex-shrink-0 group-hover:bg-[#0E6D82] group-hover:text-white transition-colors">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-[#133245] leading-snug">
+                        {card.title}
+                      </div>
+                      <div className="text-[11.5px] text-[#5B7A8C] mt-0.5 leading-snug">
+                        {card.subtitle}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : (
-          /* ── ACTIVE CONVERSATION THREAD ── */
-          <div className="max-w-[740px] mx-auto pt-2">
+          <div className="max-w-4xl mx-auto">
             {messages.map((msg, i) => (
               <MessageBubble
                 key={i}
                 message={msg}
-                onSpeak={(text) => browserSpeak(text, speechSpeed)}
+                isSpeaking={isSpeaking && speakingIndex === i}
+                onSpeak={(text) => {
+                  if (isSpeaking && speakingIndex === i) {
+                    stopSpeaking()
+                    setSpeakingIndex(null)
+                  } else {
+                    setSpeakingIndex(i)
+                    browserSpeak(text, language, speechSpeed)
+                  }
+                }}
               />
             ))}
 
-            {/* Loading Indicator */}
             {loading && (
-              <div className="flex items-start gap-3.5 mb-6 animate-in fade-in duration-200">
-                <div
-                  className="w-8 h-8 rounded-full bg-[#E7F0E7] border border-[#C8D9C8] flex items-center justify-center text-sm flex-shrink-0 mt-0.5"
-                  style={{ width: 32, height: 32, minWidth: 32, minHeight: 32 }}
-                >
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#64866B"
-                    strokeWidth="2"
-                    className="w-4 h-4 flex-shrink-0"
-                  >
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-                  </svg>
+              <div className="flex items-start gap-2.5 mb-5">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#23A6C2] to-[#0E6D82] text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <Bot className="w-4 h-4" />
                 </div>
-                <div className="bg-[#F7F9F6] border border-[#E5EAE3] rounded-2xl px-5 py-3.5 shadow-sm text-xs text-[#737D73] flex items-center gap-2.5">
-                  <div className="flex gap-1.5 items-center">
-                    <span className="w-2 h-2 rounded-full bg-[#64866B] animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="w-2 h-2 rounded-full bg-[#64866B] animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="w-2 h-2 rounded-full bg-[#64866B] animate-bounce" style={{ animationDelay: '300ms' }} />
-                  </div>
-                  <span className="font-medium text-[#202820]">Searching Patents Act, TKDL &amp; statutory gazettes...</span>
+                <div className="inline-flex items-center gap-2.5 px-4 py-3 rounded-2xl rounded-tl-sm bg-white border border-[#DCE8EE] shadow-sm text-[13.5px] text-[#456B7D]">
+                  <span className="flex gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#0E6D82] animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-2 h-2 rounded-full bg-[#0E6D82] animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-2 h-2 rounded-full bg-[#0E6D82] animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </span>
+                  <span>Analyzing Indian Patent Law, TKDL &amp; Live Patent Databases...</span>
                 </div>
               </div>
             )}
+
             <div ref={bottomRef} />
           </div>
         )}
       </div>
 
-      {/* ── F. CHAT INPUT (Centered, rounded, approximately 700-800px wide) ── */}
-      <div className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-4 pt-3 bg-gradient-to-t from-white via-white/95 to-transparent">
-        <div
-          className="mx-auto flex flex-col items-center"
-          style={{ maxWidth: 740, width: '100%' }}
-        >
-          {/* Voice Recording Notification Banner */}
-          {isRecording && (
-            <div className="mb-2 px-4 py-1.5 rounded-full bg-[#E7F0E7] border border-[#C8D9C8] text-[#3F5644] text-xs flex items-center gap-2 shadow-sm animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-[#64866B]" />
-              <span className="font-medium">Listening via Bhashini Speech Recognition... Speak now (Kannada / Hindi / English)</span>
-              <button onClick={stopRecording} className="font-bold underline ml-2 text-[#202820]">Stop</button>
+      {/* Bottom Input Area */}
+      <div className="px-4 py-3 bg-[#F6FAFC] border-t border-[#E5EFF5] flex-shrink-0">
+        {isRecording && (
+          <div className="mb-2 flex items-center justify-center">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF1F2] border border-[#FECDD3] text-[12px] font-medium text-[#BE123C]">
+              <span className="w-2 h-2 rounded-full bg-[#E11D48] animate-ping" />
+              <span>Listening live... Speak clearly ({language === 'kn' ? 'ಕನ್ನಡ' : language === 'hi' ? 'हिन्दी' : 'English'})</span>
+              <button
+                type="button"
+                onClick={stopRecording}
+                className="underline font-semibold ml-1 cursor-pointer"
+              >
+                Stop
+              </button>
             </div>
-          )}
-
-          {/* Rounded Input Container */}
-          <div className="w-full bg-white border border-[#E5EAE3] rounded-3xl shadow-sm px-3.5 py-2.5 flex items-center gap-2.5 transition-all focus-within:border-[#64866B] focus-within:shadow-md">
-            {/* Attachment Button */}
-            <button
-              onClick={onOpenClassifier}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[#737D73] hover:text-[#202820] hover:bg-[#F7F9F6] transition-colors flex-shrink-0"
-              style={{ width: 32, height: 32 }}
-              title="Formulation Screener & Prior Art Checker"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 flex-shrink-0">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
-            </button>
-
-            {/* Microphone Button (Bhashini Voice Input) */}
-            <button
-              onClick={isRecording ? stopRecording : startRecording}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all flex-shrink-0 ${
-                isRecording
-                  ? 'bg-red-500 text-white animate-pulse'
-                  : 'text-[#737D73] hover:text-[#64866B] hover:bg-[#E7F0E7]'
-              }`}
-              style={{ width: 32, height: 32 }}
-              title="Voice Input (Bhashini ASR - English / Kannada / Hindi)"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 flex-shrink-0">
-                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" y1="19" x2="12" y2="23" />
-                <line x1="8" y1="23" x2="16" y2="23" />
-              </svg>
-            </button>
-
-            {/* Textarea */}
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value)
-                autoResize(e)
-              }}
-              onKeyDown={handleKeyDown}
-              rows={1}
-              placeholder="Ask anything about Ayush patents, traditional knowledge, eligibility..."
-              className="flex-1 text-xs md:text-sm text-[#202820] placeholder-[#737D73] bg-transparent resize-none focus:outline-none py-1.5 px-1 max-h-36 leading-relaxed"
-            />
-
-            {/* Circular Send Button */}
-            <button
-              onClick={() => handleSend()}
-              disabled={!input.trim() || loading}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all flex-shrink-0 ${
-                input.trim() && !loading
-                  ? 'bg-[#202820] text-white hover:bg-[#64866B]'
-                  : 'bg-[#F7F9F6] text-[#737D73] cursor-not-allowed border border-[#E5EAE3]'
-              }`}
-              style={{ width: 32, height: 32 }}
-              title="Send Inquiry"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="w-3.5 h-3.5 flex-shrink-0">
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
-              </svg>
-            </button>
           </div>
+        )}
 
-          {/* Minimal Statutory Disclaimer */}
-          <p className="text-[10px] text-[#737D73] mt-2 text-center max-w-xl">
-            IP-SAKTI Sahayak deterministically grounds all statements against official government gazettes. Verify with statutory authorities before legal filing.
-          </p>
+        {isProcessing && (
+          <div className="mb-2 flex items-center justify-center">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E8F4FA] border border-[#BCE0EF] text-[12px] font-medium text-[#0E6D82]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Transcribing audio via Bhashini ASR...</span>
+            </div>
+          </div>
+        )}
+
+        {voiceError && (
+          <div className="mb-2 flex items-center justify-center">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFF2F2] border border-[#F5C6C6] text-[12px] text-[#9B2C2C]">
+              <span>{voiceError}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 rounded-2xl bg-white border border-[#CEE0EA] px-3 py-2 shadow-[0_2px_10px_rgba(13,75,110,0.06)] focus-within:border-[#0E6D82] focus-within:ring-2 focus-within:ring-[#0E6D82]/15 transition-all">
+          {/* Attachment / Screener */}
+          <button
+            type="button"
+            onClick={onOpenClassifier}
+            className="p-2 rounded-xl text-[#5D7C8E] hover:text-[#0E6D82] hover:bg-[#EEF6FA] transition-colors flex-shrink-0 cursor-pointer"
+            title="Assess Ayurvedic formulation patentability"
+            aria-label="Open Formulation Screener"
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+
+          <span className="h-5 w-px bg-[#DDE9F0] flex-shrink-0" />
+
+          {/* Textarea */}
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              language === 'kn'
+                ? 'ಪೇಟೆಂಟ್‌ಗಳು, ಆಯುರ್ವೇದ ಸೂತ್ರೀಕರಣಗಳು, ಕಾನೂನು ನಿಬಂಧನೆಗಳ ಬಗ್ಗೆ ಕೇಳಿ...'
+                : language === 'hi'
+                ? 'पेटेंट, आयुर्वेदिक योगों और कानूनी प्रावधानों के बारे में कुछ भी पूछें...'
+                : 'Ask anything about patents, Ayurvedic formulations, legal provisions...'
+            }
+            className="flex-1 bg-transparent border-0 outline-none resize-none text-[14px] text-[#142B3B] placeholder-[#7C97A7] leading-relaxed py-1 px-1 max-h-[140px]"
+          />
+
+          {/* Live Voice Input Mic */}
+          <button
+            type="button"
+            onClick={() => (isRecording ? stopRecording() : startRecording(input))}
+            disabled={isProcessing}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all flex-shrink-0 cursor-pointer ${
+              isRecording
+                ? 'bg-[#EF4444] text-white animate-pulse shadow-[0_0_0_4px_rgba(239,68,68,0.2)]'
+                : 'bg-[#E5F4EE] text-[#147C63] hover:bg-[#D0ECE1]'
+            }`}
+            title={isRecording ? 'Stop voice input' : 'Start live voice dictation'}
+            aria-label={isRecording ? 'Stop voice input' : 'Start live voice dictation'}
+          >
+            {isRecording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+
+          {/* Send Button */}
+          <button
+            type="button"
+            onClick={() => handleSend()}
+            disabled={!input.trim() || loading}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all flex-shrink-0 ${
+              input.trim() && !loading
+                ? 'bg-[#0B687D] text-white hover:bg-[#085364] shadow-sm cursor-pointer'
+                : 'bg-[#E7F0F5] text-[#8FA8B8] cursor-not-allowed'
+            }`}
+            title="Send message"
+            aria-label="Send message"
+          >
+            <Send className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>

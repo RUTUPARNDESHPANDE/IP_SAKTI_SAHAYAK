@@ -28,6 +28,9 @@ export const healthCheck = () => api.get('/health')
 export const sendChat = (question, language, jurisdiction, sessionId) =>
   api.post('/chat', { question, language, jurisdiction, session_id: sessionId })
 
+export const searchPatents = (query, jurisdiction = 'All') =>
+  api.post('/patent_search', { query, jurisdiction })
+
 export const semanticSearch = (query, language, jurisdiction, topK = 5) =>
   api.post('/search', { query, language, jurisdiction, top_k: topK })
 

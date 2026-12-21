@@ -12,13 +12,16 @@ logger = logging.getLogger(__name__)
 BHASHINI_INFERENCE_URL = "https://dhruva-api.bhashini.gov.in/services/inference/pipeline"
 BHASHINI_CONFIG_URL    = "https://meity-auth.ulcacontrib.org/ulca/apis/v0/model/getModelsPipeline"
 
-LANG_CODES = {"en": "en", "hi": "hi", "kn": "kn"}
+LANG_CODES = {"en": "en", "hi": "hi", "kn": "kn", "mr": "mr", "ta": "ta", "te": "te"}
 
 # Default voice genders per language
 LANG_VOICES = {
     "en": "female",
     "hi": "female",
     "kn": "female",
+    "mr": "female",
+    "ta": "female",
+    "te": "female",
 }
 
 
@@ -29,7 +32,55 @@ class BhashiniTTS:
         self._pipeline_configs = {}
 
         if not api_key:
-            logger.warning("⚠️ Bhashini API key not set — TTS disabled")
+            logger.info("ℹ️ Bhashini API key not set — TTS will use multilingual HTTP synthesis fallback")
+
+    @staticmethod
+    def _split_chunks(text: str, max_len: int = 180) -> list[str]:
+        """Split text into sentence/word chunks suitable for TTS requests."""
+        cleaned = " ".join((text or "").split()).strip()
+        if not cleaned:
+            return []
+        words = cleaned[:600].split(" ")
+        chunks = []
+        current = ""
+        for word in words:
+            if len(current) + len(word) + 1 <= max_len:
+                current = f"{current} {word}".strip()
+            else:
+                if current:
+                    chunks.append(current)
+                current = word[:max_len]
+        if current:
+            chunks.append(current)
+        return chunks
+
+    async def _fallback_tts(self, text: str, language: str = "en") -> Optional[bytes]:
+        """Fallback multilingual TTS returning MP3 bytes for English, Kannada, Hindi, etc."""
+        lang_code = LANG_CODES.get(language, "en")
+        chunks = self._split_chunks(text)
+        if not chunks:
+            return None
+        audio_parts = []
+        try:
+            async with httpx.AsyncClient(
+                timeout=12,
+                follow_redirects=True,
+                headers={"User-Agent": "Mozilla/5.0"},
+            ) as client:
+                for chunk in chunks:
+                    resp = await client.get(
+                        "https://translate.google.com/translate_tts",
+                        params={"ie": "UTF-8", "client": "tw-ob", "tl": lang_code, "q": chunk},
+                    )
+                    if resp.status_code == 200 and resp.content:
+                        audio_parts.append(resp.content)
+            if audio_parts:
+                combined = b"".join(audio_parts)
+                logger.info(f"Fallback TTS generated {len(combined)} bytes for language={lang_code}")
+                return combined
+        except Exception as e:
+            logger.error(f"Fallback TTS error: {e}")
+        return None
 
     async def _get_pipeline_config(self, language: str) -> dict:
         """Get TTS pipeline config for a language."""
@@ -72,16 +123,15 @@ class BhashiniTTS:
         gender: Optional[str] = None,
     ) -> Optional[bytes]:
         """
-        Synthesize text to speech audio bytes (WAV).
+        Synthesize text to speech audio bytes (WAV via Bhashini or MP3 via fallback).
         Returns None on failure.
         """
-        if not self.api_key:
-            return None
-
         if not text or not text.strip():
             return None
 
-        lang_code  = LANG_CODES.get(language, language)
+        lang_code = LANG_CODES.get(language, language)
+        if not self.api_key:
+            return await self._fallback_tts(text, lang_code)
         voice_gender = gender or LANG_VOICES.get(language, "female")
 
         # Get service ID
@@ -136,4 +186,4 @@ class BhashiniTTS:
         except Exception as e:
             logger.error(f"Bhashini TTS error: {e}")
 
-        return None
+        return await self._fallback_tts(text, lang_code)

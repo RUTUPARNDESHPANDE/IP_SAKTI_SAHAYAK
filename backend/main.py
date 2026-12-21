@@ -213,6 +213,7 @@ async def chat(req: ChatRequest):
 
 # ── ASR Endpoint ──────────────────────────────────────────────
 @app.post("/asr")
+@app.post("/api/asr")
 async def speech_to_text(req: ASRRequest):
     """
     Bhashini ASR: convert voice audio to text.
@@ -227,7 +228,7 @@ async def speech_to_text(req: ASRRequest):
             language=req.language,
             format=req.format,
         )
-        return {"transcript": transcript, "language": req.language}
+        return {"transcript": transcript, "language": req.language, "configured": True}
     except Exception as e:
         logger.error(f"ASR error: {e}")
         raise HTTPException(500, f"ASR processing failed: {str(e)}")
@@ -235,6 +236,7 @@ async def speech_to_text(req: ASRRequest):
 
 # ── TTS Endpoint ──────────────────────────────────────────────
 @app.post("/tts", response_model=TTSResponse)
+@app.post("/api/tts", response_model=TTSResponse)
 async def text_to_speech(req: TTSRequest):
     """
     Bhashini TTS: convert text to speech audio.

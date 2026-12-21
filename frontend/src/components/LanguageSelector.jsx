@@ -33,8 +33,9 @@ export default function LanguageSelector({ value, onChange }) {
     <div className="relative inline-block" ref={dropdownRef}>
       {/* Trigger Button */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#202820] bg-white border border-[#E5EAE3] rounded-xl hover:bg-[#F7F9F6] hover:border-[#64866B] transition-all shadow-sm"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#173347] bg-white border border-[#CFE0EA] rounded-xl hover:bg-[#F2F8FB] hover:border-[#0E6D82] transition-all shadow-sm cursor-pointer"
         title="Select Language / ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ / भाषा चुनें"
       >
         <svg
@@ -42,7 +43,7 @@ export default function LanguageSelector({ value, onChange }) {
           height="14"
           viewBox="0 0 24 24"
           fill="none"
-          stroke="#64866B"
+          stroke="#0E6D82"
           strokeWidth="2"
           className="w-3.5 h-3.5 flex-shrink-0"
         >
@@ -50,7 +51,7 @@ export default function LanguageSelector({ value, onChange }) {
           <line x1="2" y1="12" x2="22" y2="12" />
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
         </svg>
-        <span className="font-semibold text-[#202820]">{currentLang.name}</span>
+        <span className="font-semibold text-[#173347]">{currentLang.name}</span>
         <svg
           width="12"
           height="12"
@@ -77,25 +78,26 @@ export default function LanguageSelector({ value, onChange }) {
               return (
                 <button
                   key={lang.code}
+                  type="button"
                   onClick={() => {
-                    onChange(lang.code)
+                    onChange?.(lang.code)
                     setIsOpen(false)
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-all ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-left transition-all cursor-pointer ${
                     isSelected
-                      ? 'bg-[#E7F0E7] text-[#202820] font-semibold border border-[#C8D9C8]'
-                      : 'text-[#202820] hover:bg-[#F7F9F6] border border-transparent'
+                      ? 'bg-[#E4F4FA] text-[#0F3C54] font-semibold border border-[#BCE0EF]'
+                      : 'text-[#173347] hover:bg-[#F3F9FC] border border-transparent'
                   }`}
                 >
                   <span
                     className={`w-6 h-4 text-[10px] font-bold rounded flex items-center justify-center flex-shrink-0 ${
-                      isSelected ? 'bg-[#64866B] text-white' : 'bg-[#E5EAE3] text-[#737D73]'
+                      isSelected ? 'bg-[#0E6D82] text-white' : 'bg-[#E4EFF5] text-[#4C6D80]'
                     }`}
                   >
                     {lang.badge}
                   </span>
                   <span className="flex-1">
-                    {lang.name} <span className="text-[11px] text-[#737D73] font-normal">{lang.native}</span>
+                    {lang.name} <span className="text-[11px] text-[#5B7A8C] font-normal">{lang.native}</span>
                   </span>
                   {isSelected && (
                     <svg
@@ -103,7 +105,7 @@ export default function LanguageSelector({ value, onChange }) {
                       height="14"
                       viewBox="0 0 24 24"
                       fill="none"
-                      stroke="#64866B"
+                      stroke="#0E6D82"
                       strokeWidth="2.5"
                       className="w-3.5 h-3.5 flex-shrink-0"
                     >
