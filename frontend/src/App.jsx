@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useEffect } from 'react'
 import {
   MessageSquare,
   Search,
@@ -30,7 +30,7 @@ import GraphExplorer from './components/GraphExplorer'
 import ClassifierModal from './components/ClassifierModal'
 import ArchitectureModal from './components/ArchitectureModal'
 import SettingsModal from './components/SettingsModal'
-import { searchPatents } from './services/api'
+import { searchPatents, healthCheck } from './services/api'
 
 const RECENT_CONVERSATIONS = [
   {
@@ -136,6 +136,11 @@ export default function App() {
     error: null,
   })
   const patentInputRef = useRef(null)
+
+  // Proactively wake backend on page load to eliminate cold-start wait on first query
+  useEffect(() => {
+    healthCheck().catch(() => {})
+  }, [])
 
   const handleNewChat = () => {
     setChatSessionId((prev) => prev + 1)

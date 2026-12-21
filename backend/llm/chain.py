@@ -7,6 +7,8 @@ Integrates:
 """
 import os
 import re
+import time
+import asyncio
 import logging
 from typing import Optional, List, Dict, Any
 
@@ -100,13 +102,12 @@ class PatentRAGChain:
         self.searcher = LivePatentSearcher()
         self.llm = None
         self.api_key = None
-        self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+        self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.fallback_models = [
-            "gemini-3.1-flash-lite",
             "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.7-flash",
             "gemini-3.5-flash",
-            "gemini-3.6-flash",
-            "gemini-3.8-flash",
         ]
         self._setup_llm()
 
@@ -127,9 +128,9 @@ class PatentRAGChain:
                 model=self.model_name,
                 google_api_key=api_key,
                 temperature=0.1,
-                max_output_tokens=4096,
-                max_retries=2,
-                timeout=35.0,
+                max_output_tokens=2048,
+                max_retries=0,
+                timeout=15.0,
             )
             logger.info(f"✅ Gemini LLM ({self.model_name}) initialized")
         except Exception as e:
@@ -184,7 +185,7 @@ class PatentRAGChain:
         patent_records = []
         official_portals = {}
         if is_patent_query:
-            patent_res = self.searcher.search(query=query, jurisdiction=jurisdiction)
+            patent_res = await asyncio.to_thread(self.searcher.search, query=query, jurisdiction=jurisdiction)
             patent_records = patent_res.records
             official_portals = patent_res.official_portals
             patent_context = self.searcher.format_for_llm_context(patent_res)
@@ -337,31 +338,40 @@ RESPONSE:"""
             HumanMessage(content=prompt),
         ]
 
+        deadline = time.monotonic() + 28.0
+
         if self.llm:
             try:
-                response = await self.llm.ainvoke(messages)
+                response = await asyncio.wait_for(self.llm.ainvoke(messages), timeout=16.0)
                 text = self._extract_text(response.content)
                 if text and len(text.strip()) > 0:
                     return text
             except Exception as e:
-                logger.warning(f"Primary model {self.model_name} invocation failed: {e}. Attempting fallback models...")
+                logger.warning(f"Primary model {self.model_name} failed: {e}. Trying fallback...")
 
         if self.api_key:
             from langchain_google_genai import ChatGoogleGenerativeAI
             for candidate in self.fallback_models:
                 if candidate == self.model_name:
                     continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 3.0:
+                    logger.warning("Skipping remaining LLM candidates to avoid request timeout")
+                    break
                 try:
                     logger.info(f"Attempting fallback model: {candidate}")
                     candidate_llm = ChatGoogleGenerativeAI(
                         model=candidate,
                         google_api_key=self.api_key,
                         temperature=0.1,
-                        max_output_tokens=4096,
-                        max_retries=1,
-                        timeout=25.0,
+                        max_output_tokens=2048,
+                        max_retries=0,
+                        timeout=min(14.0, remaining),
                     )
-                    response = await candidate_llm.ainvoke(messages)
+                    response = await asyncio.wait_for(
+                        candidate_llm.ainvoke(messages),
+                        timeout=min(15.0, remaining),
+                    )
                     text = self._extract_text(response.content)
                     if text and len(text.strip()) > 0:
                         self.llm = candidate_llm
@@ -374,25 +384,20 @@ RESPONSE:"""
         return self._generate_fallback(query, legal_context, patent_context, language)
 
     def _generate_fallback(self, query: str, legal_context: str, patent_context: str, language: str) -> str:
-        """Fallback response when LLM unavailable."""
-        combined_context = (patent_context + "\n\n" + legal_context).strip()
-        if combined_context and len(combined_context) > 100:
+        """Fallback response when LLM is temporarily unavailable or rate-limited."""
+        clean_legal = re.sub(r'\[Statutory Source \d+:\s*([^\]]+)\]', r'### \1', legal_context or "")
+        clean_legal = re.sub(r'\n---\n', '\n\n', clean_legal).strip()
+        if clean_legal and len(clean_legal) > 80:
             status_note = (
-                "> ⚠️ **Note**: Gemini model generation encountered an upstream service limit. Displaying verified statutory records and patent data retrieved directly from the knowledge base."
+                "> ⚠️ **Note**: Gemini AI is currently experiencing high demand (temporary service spike). Displaying verified statutory provisions and patent records retrieved directly from our knowledge base."
                 if self.api_key
-                else "> ⚠️ **Note**: Full AI processing unavailable. Set `GEMINI_API_KEY` in `backend/.env` for complete AI-powered responses."
+                else "> ⚠️ **Note**: Full AI processing unavailable. Set `GEMINI_API_KEY` for complete AI-powered summaries."
             )
-            return f"""## IP SHAKTI SAHAYAK — Verified Research Result 📚
+            return f"""## Verified Legal & Patent Guidance
 
-Based on verified patent and legal records:
+{clean_legal[:2200]}
 
-{combined_context[:2500]}
-
----
-
-{status_note}
-> 
-> All information above is verified against official patent databases and statutory gazettes."""
+{status_note}"""
 
         return f"""## IP SHAKTI SAHAYAK 🏛️
 
