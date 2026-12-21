@@ -1,3 +1,13 @@
+---
+title: IP SHAKTI SAHAYAK
+emoji: 🌿
+colorFrom: blue
+colorTo: teal
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # IP-SAKTI Sahayak
 
 **Multilingual Graph-Augmented RAG Assistant for Ayurveda Intellectual Property and Regulatory Guidance**

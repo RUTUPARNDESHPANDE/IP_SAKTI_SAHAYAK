@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -121,6 +122,7 @@ class TTSResponse(BaseModel):
 
 # ── Health Check ─────────────────────────────────────────────
 @app.get("/health")
+@app.get("/api/health")
 async def health():
     return {
         "status": "ok",
@@ -306,6 +308,23 @@ def _strip_markdown(text: str) -> str:
     text = re.sub(r'\n{2,}', '. ', text)
     text = re.sub(r'\n', ' ', text)
     return text.strip()
+
+
+# ── Serve Built Frontend (Single-URL Production Mode) ──────────
+dist_path = (Path(__file__).parent.parent / "frontend" / "dist").resolve()
+if dist_path.exists():
+    assets_dir = dist_path / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(404, "API endpoint not found")
+        candidate = (dist_path / full_path).resolve()
+        if full_path and candidate.is_relative_to(dist_path) and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(dist_path / "index.html"))
 
 
 # ── Run ───────────────────────────────────────────────────────

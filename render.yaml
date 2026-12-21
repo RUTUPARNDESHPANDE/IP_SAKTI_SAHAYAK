@@ -1,10 +1,10 @@
 services:
   - type: web
-    name: ip-shakti-sahayak-backend
+    name: ip-shakti-sahayak
     runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
-    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
     healthCheckPath: /health
     envVars:
       - key: GEMINI_API_KEY
